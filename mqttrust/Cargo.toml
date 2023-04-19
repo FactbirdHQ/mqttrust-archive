@@ -8,7 +8,7 @@ keywords = ["mqtt", "no-std"]
 categories = ["embedded", "no-std"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/BlackbirdHQ/mqttrust"
-edition = "2018"
+edition = "2021"
 documentation = "https://docs.rs/mqttrust"
 
 [lib]
@@ -27,6 +27,6 @@ defmt = { version = "^0.3", optional = true }
 [features]
 default = []
 
-defmt-impl = ["defmt", "heapless/defmt-impl"]
+defmt = ["dep:defmt", "heapless/defmt-impl"]
 
 derive = ["serde", "heapless/serde"]

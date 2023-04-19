@@ -3,8 +3,7 @@ use crate::Notification;
 #[cfg(not(feature = "std"))]
 use crate::PublishNotification;
 use core::convert::TryInto;
-use fugit::TimerDurationU32;
-use fugit::TimerInstantU32;
+use embassy_time::{Duration, Instant};
 #[cfg(not(feature = "std"))]
 use heapless::{pool, pool::singleton::Pool};
 use heapless::{FnvIndexMap, FnvIndexSet, IndexMap, IndexSet};
@@ -52,7 +51,7 @@ pool!(
 /// Methods will just modify the state of the object without doing any network
 /// operations This abstracts the functionality better so that it's easy to
 /// switch between synchronous code, tokio (or) async/await
-pub struct MqttState<const TIMER_HZ: u32> {
+pub struct MqttState {
     /// Connection status
     pub connection_status: MqttConnectionStatus,
     /// Status of last ping
@@ -60,15 +59,15 @@ pub struct MqttState<const TIMER_HZ: u32> {
     /// Packet id of the last outgoing packet
     pub last_pid: Pid,
     /// Outgoing QoS 1, 2 publishes which aren't acked yet
-    pub(crate) outgoing_pub: FnvIndexMap<u16, Inflight<TIMER_HZ, 1536>, 2>,
+    pub(crate) outgoing_pub: FnvIndexMap<u16, Inflight<1536>, 2>,
     /// Packet ids of released QoS 2 publishes
     pub outgoing_rel: FnvIndexSet<u16, 2>,
     /// Packet ids on incoming QoS 2 publishes
     pub incoming_pub: FnvIndexSet<u16, 2>,
-    last_ping: StartTime<TIMER_HZ>,
+    last_ping: StartTime,
 }
 
-impl<const TIMER_HZ: u32> MqttState<TIMER_HZ> {
+impl MqttState {
     /// Creates new mqtt state. Same state should be used during a
     /// connection for persistent sessions while new state should
     /// instantiated for clean sessions
@@ -113,7 +112,7 @@ impl<const TIMER_HZ: u32> MqttState<TIMER_HZ> {
     pub fn handle_outgoing_request(
         &mut self,
         request: &mut SerializedPacket<'_>,
-        now: &TimerInstantU32<TIMER_HZ>,
+        now: &Instant,
     ) -> Result<(), StateError> {
         match request.header()?.typ {
             PacketType::Publish => self.handle_outgoing_publish(request, now)?,
@@ -166,7 +165,7 @@ impl<const TIMER_HZ: u32> MqttState<TIMER_HZ> {
     fn handle_outgoing_publish(
         &mut self,
         request: &mut SerializedPacket<'_>,
-        now: &TimerInstantU32<TIMER_HZ>,
+        now: &Instant,
     ) -> Result<(), StateError> {
         match request.header()?.qos {
             QoS::AtMostOnce => {
@@ -385,15 +384,15 @@ impl<const TIMER_HZ: u32> MqttState<TIMER_HZ> {
         self.last_pid
     }
 
-    pub(crate) fn last_ping_entry(&mut self) -> &mut StartTime<TIMER_HZ> {
+    pub(crate) fn last_ping_entry(&mut self) -> &mut StartTime {
         &mut self.last_ping
     }
 
     pub(crate) fn retries(
         &mut self,
-        now: TimerInstantU32<TIMER_HZ>,
-        interval: TimerDurationU32<TIMER_HZ>,
-    ) -> impl Iterator<Item = (&u16, &mut Inflight<TIMER_HZ, 1536>)> + '_ {
+        now: Instant,
+        interval: Duration,
+    ) -> impl Iterator<Item = (&u16, &mut Inflight<1536>)> + '_ {
         self.outgoing_pub
             .iter_mut()
             .filter(move |(_, inflight)| inflight.last_touch.has_elapsed(&now, interval))
@@ -401,36 +400,32 @@ impl<const TIMER_HZ: u32> MqttState<TIMER_HZ> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StartTime<const TIMER_HZ: u32>(Option<TimerInstantU32<TIMER_HZ>>);
+pub struct StartTime(Option<Instant>);
 
-impl<const TIMER_HZ: u32> Default for StartTime<TIMER_HZ> {
+impl Default for StartTime {
     fn default() -> Self {
         Self(None)
     }
 }
 
-impl<const TIMER_HZ: u32> StartTime<TIMER_HZ> {
-    pub fn new(start_time: TimerInstantU32<TIMER_HZ>) -> Self {
+impl StartTime {
+    pub fn new(start_time: Instant) -> Self {
         Self(start_time.into())
     }
 
-    pub fn or_insert(&mut self, now: TimerInstantU32<TIMER_HZ>) -> &mut Self {
+    pub fn or_insert(&mut self, now: Instant) -> &mut Self {
         self.0.get_or_insert(now);
         self
     }
 
-    pub fn insert(&mut self, now: TimerInstantU32<TIMER_HZ>) {
+    pub fn insert(&mut self, now: Instant) {
         self.0.replace(now);
     }
 }
 
-impl<const TIMER_HZ: u32> StartTime<TIMER_HZ> {
+impl StartTime {
     /// Check whether an interval has elapsed since this start time.
-    pub fn has_elapsed(
-        &self,
-        now: &TimerInstantU32<TIMER_HZ>,
-        interval: TimerDurationU32<TIMER_HZ>,
-    ) -> bool {
+    pub fn has_elapsed(&self, now: &Instant, interval: Duration) -> bool {
         if let Some(start_time) = self.0 {
             let elapse_time = start_time + interval;
             elapse_time <= *now
@@ -442,15 +437,15 @@ impl<const TIMER_HZ: u32> StartTime<TIMER_HZ> {
 
 /// Client publication message data.
 #[derive(Debug)]
-pub(crate) struct Inflight<const TIMER_HZ: u32, const L: usize> {
+pub(crate) struct Inflight<const L: usize> {
     /// A publish of non-zero QoS.
     publish: heapless::Vec<u8, L>,
     /// A timestmap used for retry and expiry.
-    last_touch: StartTime<TIMER_HZ>,
+    last_touch: StartTime,
 }
 
-impl<const TIMER_HZ: u32, const L: usize> Inflight<TIMER_HZ, L> {
-    pub(crate) fn new(last_touch: StartTime<TIMER_HZ>, publish: &[u8]) -> Self {
+impl<const L: usize> Inflight<L> {
+    pub(crate) fn new(last_touch: StartTime, publish: &[u8]) -> Self {
         assert!(
             !matches!(
                 decoder::Header::new(publish[0]).unwrap().qos,
@@ -464,12 +459,12 @@ impl<const TIMER_HZ: u32, const L: usize> Inflight<TIMER_HZ, L> {
         }
     }
 
-    pub(crate) fn last_touch_entry(&mut self) -> &mut StartTime<TIMER_HZ> {
+    pub(crate) fn last_touch_entry(&mut self) -> &mut StartTime {
         &mut self.last_touch
     }
 }
 
-impl<const TIMER_HZ: u32, const L: usize> Inflight<TIMER_HZ, L> {
+impl<const L: usize> Inflight<L> {
     pub(crate) fn packet<'b>(&'b mut self, pid: u16) -> Result<&'b [u8], StateError> {
         let pid = pid.try_into().map_err(|_| StateError::PayloadEncoding)?;
         let mut packet = SerializedPacket(self.publish.as_mut());
@@ -483,7 +478,7 @@ mod test {
     use super::{BoxedPublish, MqttConnectionStatus, MqttState, Packet, StateError};
     use crate::{packet::SerializedPacket, Notification};
     use core::convert::TryFrom;
-    use fugit::TimerInstantU32;
+    use fugit::Instant;
     use heapless::pool::singleton::Pool;
     use mqttrust::{
         encoding::v4::{decode_slice, encode_slice, Pid},
@@ -521,7 +516,7 @@ mod test {
     #[test]
     fn handle_outgoing_requests() {
         let buf = &mut [0u8; 256];
-        let now = TimerInstantU32::from_ticks(0);
+        let now = Instant::from_ticks(0);
         let mut mqtt = build_mqttstate();
 
         // Publish
@@ -600,7 +595,7 @@ mod test {
     #[test]
     fn outgoing_publish_handle_should_set_pid_correctly_and_add_publish_to_queue_correctly() {
         let buf = &mut [0u8; 256];
-        let now = TimerInstantU32::from_ticks(0);
+        let now = Instant::from_ticks(0);
 
         let mut mqtt = build_mqttstate();
 
@@ -675,7 +670,7 @@ mod test {
     fn incoming_puback_should_remove_correct_publish_from_queue() {
         let mut mqtt = build_mqttstate();
         let buf = &mut [0u8; 256];
-        let now = TimerInstantU32::from_ticks(0);
+        let now = Instant::from_ticks(0);
 
         let publish1 = Packet::Publish(build_publish(QoS::AtLeastOnce, None));
         let len = encode_slice(&publish1, buf).unwrap();
@@ -700,7 +695,7 @@ mod test {
     fn incoming_pubrec_should_release_correct_publish_from_queue_and_add_releaseid_to_rel_queue() {
         let mut mqtt = build_mqttstate();
         let buf = &mut [0u8; 256];
-        let now = TimerInstantU32::from_ticks(0);
+        let now = Instant::from_ticks(0);
 
         let publish = Packet::Publish(build_publish(QoS::ExactlyOnce, None));
         let len = encode_slice(&publish, buf).unwrap();
@@ -720,7 +715,7 @@ mod test {
     fn incoming_pubrec_should_send_release_to_network_and_nothing_to_user() {
         let mut mqtt = build_mqttstate();
         let buf = &mut [0u8; 256];
-        let now = TimerInstantU32::from_ticks(0);
+        let now = Instant::from_ticks(0);
         let pid = Pid::try_from(2).unwrap();
         assert_eq!(pid.get(), 2);
 
@@ -754,7 +749,7 @@ mod test {
     fn incoming_pubcomp_should_release_correct_pid_from_release_queue() {
         let mut mqtt = build_mqttstate();
         let buf = &mut [0u8; 256];
-        let now = TimerInstantU32::from_ticks(0);
+        let now = Instant::from_ticks(0);
         let publish = Packet::Publish(build_publish(QoS::ExactlyOnce, None));
         let len = encode_slice(&publish, buf).unwrap();
         let mut pkg = SerializedPacket(&mut buf[..len]);
@@ -772,7 +767,7 @@ mod test {
     fn outgoing_ping_handle_should_throw_errors_for_no_pingresp() {
         let mut mqtt = build_mqttstate();
         let buf = &mut [0u8; 256];
-        let now = TimerInstantU32::from_ticks(0);
+        let now = Instant::from_ticks(0);
         mqtt.connection_status = MqttConnectionStatus::Connected;
         assert_eq!(mqtt.handle_outgoing_ping(), Ok(Packet::Pingreq));
         assert!(mqtt.await_pingresp);

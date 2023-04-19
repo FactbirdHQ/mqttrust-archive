@@ -1,3 +1,4 @@
+use embassy_time::Duration;
 use embedded_nal::{IpAddr, Ipv4Addr};
 use mqttrust::encoding::v4::LastWill;
 
@@ -37,7 +38,7 @@ pub struct MqttOptions<'a> {
     /// broker port
     port: u16,
     /// keep alive time to send pingreq to broker when the connection is idle
-    keep_alive_ms: u32,
+    keep_alive: Duration,
     /// clean (or) persistent session
     clean_session: bool,
     /// client identifier
@@ -62,7 +63,7 @@ impl<'a> MqttOptions<'a> {
         MqttOptions {
             broker_addr: broker,
             port,
-            keep_alive_ms: 60_000,
+            keep_alive: Duration::from_secs(60),
             clean_session: true,
             client_id: id,
             // alpn: None,
@@ -113,20 +114,17 @@ impl<'a> MqttOptions<'a> {
 
     /// Set number of seconds after which client should ping the broker
     /// if there is no other data exchange
-    pub fn set_keep_alive(self, secs: u16) -> Self {
-        if secs < 5 {
-            panic!("Keep alives should be >= 5  secs");
+    pub fn set_keep_alive(self, keep_alive: Duration) -> Self {
+        if keep_alive < Duration::from_secs(5) {
+            panic!("Keep alives should be >= 5 secs");
         }
 
-        Self {
-            keep_alive_ms: secs as u32 * 1000,
-            ..self
-        }
+        Self { keep_alive, ..self }
     }
 
     /// Keep alive time
-    pub fn keep_alive_ms(&self) -> u32 {
-        self.keep_alive_ms
+    pub fn keep_alive(&self) -> Duration {
+        self.keep_alive
     }
 
     /// Client identifier

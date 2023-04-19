@@ -6,19 +6,14 @@ use bbqueue::framed::FrameConsumer;
 use core::convert::Infallible;
 use core::ops::DerefMut;
 use core::ops::RangeTo;
+use embassy_time::{Duration, Instant};
 use embedded_nal::{AddrType, Dns, SocketAddr, TcpClientStack};
-use fugit::ExtU32;
 use heapless::{String, Vec};
 use mqttrust::encoding::v4::{decode_slice, encode_slice, Connect, Packet, Protocol};
 
-pub struct EventLoop<'a, 'b, S, O, const TIMER_HZ: u32, const L: usize>
-where
-    O: fugit_timer::Timer<TIMER_HZ>,
-{
+pub struct EventLoop<'a, 'b, S, const L: usize> {
     /// Current state of the connection
-    pub(crate) state: MqttState<TIMER_HZ>,
-    /// Last outgoing packet time
-    pub(crate) last_outgoing_timer: O,
+    pub(crate) state: MqttState,
     /// Options of the current mqtt connection
     pub options: MqttOptions<'b>,
     /// Request stream
@@ -26,18 +21,10 @@ where
     network_handle: NetworkHandle<S>,
 }
 
-impl<'a, 'b, S, O, const TIMER_HZ: u32, const L: usize> EventLoop<'a, 'b, S, O, TIMER_HZ, L>
-where
-    O: fugit_timer::Timer<TIMER_HZ>,
-{
-    pub fn new(
-        requests: FrameConsumer<'a, L>,
-        outgoing_timer: O,
-        options: MqttOptions<'b>,
-    ) -> Self {
+impl<'a, 'b, S, const L: usize> EventLoop<'a, 'b, S, L> {
+    pub fn new(requests: FrameConsumer<'a, L>, options: MqttOptions<'b>) -> Self {
         Self {
             state: MqttState::new(),
-            last_outgoing_timer: outgoing_timer,
             options,
             requests: Some(requests),
             network_handle: NetworkHandle::new(),
@@ -121,7 +108,7 @@ where
         &mut self,
         network: &mut N,
     ) -> nb::Result<Notification, EventError> {
-        let now = self.last_outgoing_timer.now();
+        let now = Instant::now();
 
         // Handle a request
         if self.should_handle_request() {
@@ -148,7 +135,7 @@ where
             .state
             .last_ping_entry()
             .or_insert(now)
-            .has_elapsed(&now, self.options.keep_alive_ms().millis())
+            .has_elapsed(&now, self.options.keep_alive())
         {
             // Handle keepalive ping
             let packet = self
@@ -175,7 +162,7 @@ where
         // By comparing the current time, select pending non-zero QoS publish
         // requests staying longer than the retry interval, and handle their
         // retrial.
-        for (pid, inflight) in self.state.retries(now, 10.secs()) {
+        for (pid, inflight) in self.state.retries(now, Duration::from_secs(10)) {
             warn!("Retrying PID {:?}", pid);
             // Update inflight's timestamp for later retrials
             inflight.last_touch_entry().insert(now);
@@ -224,7 +211,7 @@ where
             MqttConnectionStatus::Connected => Ok(false),
             MqttConnectionStatus::Disconnected => {
                 info!("MQTT connecting..");
-                let now = self.last_outgoing_timer.now();
+                let now = Instant::now();
                 self.state.last_ping_entry().insert(now);
 
                 self.state.await_pingresp = false;
@@ -234,7 +221,7 @@ where
 
                 let connect = Packet::Connect(Connect {
                     protocol: Protocol::MQTT311,
-                    keep_alive: (self.options.keep_alive_ms() / 1000) as u16,
+                    keep_alive: self.options.keep_alive().as_secs() as u16,
                     client_id: self.options.client_id(),
                     clean_session: self.options.clean_session(),
                     last_will: self.options.last_will(),
@@ -248,13 +235,13 @@ where
                 Err(nb::Error::WouldBlock)
             }
             MqttConnectionStatus::Handshake => {
-                let now = self.last_outgoing_timer.now();
+                let now = Instant::now();
 
                 if self
                     .state
                     .last_ping_entry()
                     .or_insert(now)
-                    .has_elapsed(&now, 50.secs())
+                    .has_elapsed(&now, Duration::from_secs(50))
                 {
                     return Err(nb::Error::Other(EventError::Timeout));
                 }
@@ -523,9 +510,9 @@ impl<'a> PacketDecoder<'a> {
             .into()
     }
 
-    fn decode<const TIMER_HZ: u32>(
+    fn decode(
         mut self,
-        state: &mut MqttState<TIMER_HZ>,
+        state: &mut MqttState,
     ) -> nb::Result<(Option<Notification>, Option<Packet<'static>>), EventError> {
         let buffer = self.packet_buffer.buffer[self.packet_buffer.range].as_ref();
         match decode_slice(buffer) {
@@ -779,11 +766,7 @@ mod tests {
         };
 
         let (_p, c) = unsafe { Q.try_split_framed().unwrap() };
-        let mut event = EventLoop::new(
-            c,
-            ClockMock { ticks: 0 },
-            MqttOptions::new("client", Broker::Hostname(""), 8883),
-        );
+        let mut event = EventLoop::new(c, MqttOptions::new("client", Broker::Hostname(""), 8883));
 
         let now = StartTime::new(TimerInstantU32::from_ticks(0));
 
