@@ -4,7 +4,6 @@ use mqttrust::{Mqtt, QoS, SubscribeTopic};
 use mqttrust_core::bbqueue::BBBuffer;
 use mqttrust_core::{EventLoop, MqttOptions, Notification};
 
-use common::clock::SysClock;
 use common::network::Network;
 use native_tls::TlsConnector;
 use std::sync::Arc;
@@ -33,7 +32,6 @@ fn main() {
 
     let mut mqtt_eventloop = EventLoop::new(
         c,
-        SysClock::new(),
         MqttOptions::new(thing_name, hostname.into(), 8883),
     );
 

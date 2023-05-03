@@ -1,4 +1,4 @@
-use mqttrust::encoding::v4::{
+use mqttrust::encoding::v3::{
     decoder::{read_header, Header},
     packet::PacketType,
     utils::{Pid, QoS},
@@ -61,7 +61,7 @@ mod tests {
     use core::convert::TryFrom;
 
     use mqttrust::{
-        encoding::v4::{decode_slice, encode_slice},
+        encoding::v3::{decode_slice, encode_slice},
         Packet, Publish, Subscribe, SubscribeTopic,
     };
 

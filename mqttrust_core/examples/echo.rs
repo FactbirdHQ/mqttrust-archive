@@ -3,7 +3,6 @@ mod common;
 use mqttrust::{QoS, SubscribeTopic};
 use mqttrust_core::{bbqueue::BBBuffer, EventLoop, Mqtt, MqttOptions, Notification};
 
-use common::clock::SysClock;
 use common::network::Network;
 use std::thread;
 
@@ -22,7 +21,6 @@ fn main() {
     // Connect to broker.hivemq.com:1883
     let mut mqtt_eventloop = EventLoop::new(
         c,
-        SysClock::new(),
         MqttOptions::new(client_id, "broker.hivemq.com".into(), 1883),
     );
 

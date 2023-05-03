@@ -1,4 +1,7 @@
 #![cfg_attr(not(test), no_std)]
+#![allow(incomplete_features)]
+#![feature(type_alias_impl_trait)]
+#![feature(async_fn_in_trait, impl_trait_projections)]
 
 #[cfg(feature = "std")]
 extern crate std;
@@ -8,6 +11,7 @@ pub(crate) mod fmt;
 
 mod client;
 mod eventloop;
+mod driver;
 mod options;
 mod packet;
 mod state;
@@ -18,13 +22,13 @@ pub use client::Client;
 use core::convert::TryFrom;
 pub use eventloop::EventLoop;
 use heapless::{String, Vec};
-pub use mqttrust::encoding::v4::{Pid, Publish, QoS, QosPid, Suback};
+pub use mqttrust::encoding::v3::{Pid, Publish, QoS, QosPid, Suback};
 pub use mqttrust::*;
 pub use options::{Broker, MqttOptions};
 use state::StateError;
 
 #[derive(Debug, PartialEq)]
-#[cfg_attr(feature = "defmt-impl", derive(defmt::Format))]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct PublishNotification {
     pub dup: bool,
     pub qospid: QoS,
@@ -36,7 +40,7 @@ pub struct PublishNotification {
 /// Includes incoming packets from the network and other interesting events
 /// happening in the eventloop
 #[derive(Debug, PartialEq)]
-// #[cfg_attr(feature = "defmt-impl", derive(defmt::Format))]
+// #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Notification {
     /// Incoming connection acknowledge
     ConnAck,
@@ -45,20 +49,20 @@ pub enum Notification {
     Publish(heapless::pool::singleton::Box<state::BoxedPublish, heapless::pool::Init>),
     #[cfg(feature = "std")]
     Publish(std::boxed::Box<PublishNotification>),
-    /// Incoming puback from the broker
-    Puback(Pid),
     /// Incoming pubrec from the broker
     Pubrec(Pid),
     /// Incoming pubcomp from the broker
     Pubcomp(Pid),
+    // Eventloop error
+    Abort(EventError),
+    /// Incoming puback from the broker
+    Puback(Pid),
     // TODO:
     // Suback(Suback),
     /// Incoming suback from the broker
     Suback(Pid),
     /// Incoming unsuback from the broker
     Unsuback(Pid),
-    // Eventloop error
-    Abort(EventError),
 }
 
 impl<'a> TryFrom<Publish<'a>> for PublishNotification {
@@ -80,11 +84,11 @@ impl<'a> TryFrom<Publish<'a>> for PublishNotification {
 
 /// Critical errors during eventloop polling
 #[derive(Debug, PartialEq)]
-#[cfg_attr(feature = "defmt-impl", derive(defmt::Format))]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum EventError {
     MqttState(StateError),
     Timeout,
-    Encoding(mqttrust::encoding::v4::Error),
+    Encoding(mqttrust::encoding::v3::Error),
     Network(NetworkError),
     BufferSize,
     Clock,
@@ -92,7 +96,7 @@ pub enum EventError {
 }
 
 #[derive(Debug, PartialEq)]
-#[cfg_attr(feature = "defmt-impl", derive(defmt::Format))]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum NetworkError {
     Read,
     Write,
@@ -103,8 +107,8 @@ pub enum NetworkError {
     DnsLookupFailed,
 }
 
-impl From<mqttrust::encoding::v4::Error> for EventError {
-    fn from(e: mqttrust::encoding::v4::Error) -> Self {
+impl From<mqttrust::encoding::v3::Error> for EventError {
+    fn from(e: mqttrust::encoding::v3::Error) -> Self {
         EventError::Encoding(e)
     }
 }

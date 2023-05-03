@@ -7,11 +7,11 @@ use embassy_time::{Duration, Instant};
 #[cfg(not(feature = "std"))]
 use heapless::{pool, pool::singleton::Pool};
 use heapless::{FnvIndexMap, FnvIndexSet, IndexMap, IndexSet};
-use mqttrust::encoding::v4::*;
+use mqttrust::encoding::v3::*;
 
 #[allow(unused)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt-impl", derive(defmt::Format))]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum MqttConnectionStatus {
     Handshake,
     Connected,
@@ -19,7 +19,7 @@ pub enum MqttConnectionStatus {
 }
 
 #[derive(Debug, PartialEq)]
-#[cfg_attr(feature = "defmt-impl", derive(defmt::Format))]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum StateError {
     /// Broker's error reply to client's connect packet
     Connect(ConnectReturnCode),
@@ -440,7 +440,7 @@ impl StartTime {
 pub(crate) struct Inflight<const L: usize> {
     /// A publish of non-zero QoS.
     publish: heapless::Vec<u8, L>,
-    /// A timestmap used for retry and expiry.
+    /// A timestamp used for retry and expiry.
     last_touch: StartTime,
 }
 
@@ -481,7 +481,7 @@ mod test {
     use fugit::Instant;
     use heapless::pool::singleton::Pool;
     use mqttrust::{
-        encoding::v4::{decode_slice, encode_slice, Pid},
+        encoding::v3::{decode_slice, encode_slice, Pid},
         Publish, QoS,
     };
 

@@ -1,6 +1,6 @@
 use embassy_time::Duration;
 use embedded_nal::{IpAddr, Ipv4Addr};
-use mqttrust::encoding::v4::LastWill;
+use mqttrust::encoding::v3::LastWill;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Broker<'a> {
@@ -183,7 +183,7 @@ impl<'a> MqttOptions<'a> {
 mod test {
     use super::{Ipv4Addr, MqttOptions};
     use embedded_nal::{IpAddr, Ipv6Addr};
-    use mqttrust::{encoding::v4::LastWill, QoS};
+    use mqttrust::{encoding::v3::LastWill, QoS};
 
     #[test]
     #[should_panic]

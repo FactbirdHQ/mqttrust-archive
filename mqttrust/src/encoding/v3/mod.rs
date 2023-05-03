@@ -15,3 +15,18 @@ pub use {
     subscribe::{Suback, Subscribe, SubscribeReturnCodes, SubscribeTopic, Unsubscribe},
     utils::{Error, Pid, QoS, QosPid},
 };
+
+
+
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum Ack {
+    /// Incoming puback from the broker
+    Puback(Pid),
+    // TODO:
+    // Suback(Suback),
+    /// Incoming suback from the broker
+    Suback(Pid),
+    /// Incoming unsuback from the broker
+    Unsuback(Pid),
+}

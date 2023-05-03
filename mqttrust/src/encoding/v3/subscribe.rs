@@ -130,7 +130,6 @@ where
     fn next(&mut self) -> Option<Self::Item> {
         match self.list {
             List::Owned(data) => {
-                // FIXME: Can we get rid of this clone?
                 let item = data.get(self.index).cloned();
                 self.index += 1;
                 item

@@ -1,10 +1,12 @@
 use bbqueue::framed::FrameProducer;
+use embassy_sync::{pubsub::Subscriber, blocking_mutex::raw::CriticalSectionRawMutex};
 use core::cell::RefCell;
 use core::ops::DerefMut;
 use mqttrust::{
-    encoding::v4::{encoder::encode_slice, Packet},
-    Mqtt, MqttError,
+    encoding::v3::{encoder::encode_slice, Packet, Ack},
+    Mqtt, MqttError, AsyncMqtt,
 };
+
 /// MQTT Client
 ///
 /// This client is merely a convenience wrapper around a
@@ -33,12 +35,14 @@ use mqttrust::{
 pub struct Client<'a, 'b, const L: usize> {
     client_id: &'b str,
     producer: Option<RefCell<FrameProducer<'a, L>>>,
+    subscriber: RefCell<Subscriber<'a, CriticalSectionRawMutex, Ack, 5, 2, 2>>
 }
 
 impl<'a, 'b, const L: usize> Client<'a, 'b, L> {
-    pub fn new(producer: FrameProducer<'a, L>, client_id: &'b str) -> Self {
+    pub fn new(producer: FrameProducer<'a, L>, subscriber: Subscriber<'a, CriticalSectionRawMutex, Ack, 5, 2, 2>, client_id: &'b str) -> Self {
         Self {
             client_id,
+            subscriber: RefCell::new(subscriber),
             producer: Some(RefCell::new(producer)),
         }
     }
@@ -71,5 +75,27 @@ impl<'a, 'b, const L: usize> Mqtt for Client<'a, 'b, L> {
             }
             None => Err(MqttError::Unavailable),
         }
+    }
+}
+
+
+impl<'a, 'b, const L: usize> AsyncMqtt for Client<'a, 'b, L> {
+    fn client_id(&self) -> &str {
+        &self.client_id
+    }
+
+    async fn send(&self, packet: Packet<'_>) -> Result<Ack, MqttError> {
+        match &self.producer {
+            Some(producer) => {
+                let mut prod = producer.try_borrow_mut().map_err(|_| MqttError::Borrow)?;
+                let max_size = packet.len();
+                let mut grant = prod.grant(max_size).map_err(|_| MqttError::Full)?;
+                let len = encode_slice(&packet, grant.deref_mut()).map_err(|_| MqttError::Full)?;
+                grant.commit(len);
+            }
+            None => return Err(MqttError::Unavailable),
+        };
+
+        Ok(self.subscriber.borrow_mut().next_message_pure().await)
     }
 }
