@@ -38,7 +38,7 @@ fn main() {
 
     let mut network = Network::new_tls(connector, hostname.clone());
 
-    let thing_name = "mqttrust";
+    let thing_name = "b141adcc34b84bbfa0ee5deba462c491";
 
     let mut mqtt_eventloop = EventLoop::new(
         c,
@@ -55,7 +55,10 @@ fn main() {
         .name("eventloop".to_string())
         .spawn(move || loop {
             match nb::block!(mqtt_eventloop.connect(&mut network)) {
-                Err(_) => continue,
+                Err(_) => {
+                    con.store(false, std::sync::atomic::Ordering::Release);
+                    continue;
+                }
                 Ok(Some(Notification::ConnAck(Connack {
                     session_present,
                     code: ConnectReturnCode::Accepted,
@@ -81,16 +84,19 @@ fn main() {
         })
         .unwrap();
 
+    let mut subscribed = false;
     loop {
-        thread::sleep(std::time::Duration::from_millis(5000));
+        thread::sleep(std::time::Duration::from_millis(100));
         if connected.load(std::sync::atomic::Ordering::Acquire) {
-            mqtt_client
-                .subscribe(&[SubscribeTopic {
-                    topic_path: format!("plc/output/{}", thing_name).as_str(),
-                    qos: QoS::AtLeastOnce,
-                }])
-                .unwrap();
-
+            if !subscribed {
+                mqtt_client
+                    .subscribe(&[SubscribeTopic {
+                        topic_path: format!("plc/output/{}", thing_name).as_str(),
+                        qos: QoS::AtLeastOnce,
+                    }])
+                    .unwrap();
+                subscribed = true;
+            }
             mqtt_client
                 .publish(
                     format!("plc/input/{}", thing_name).as_str(),
@@ -98,6 +104,9 @@ fn main() {
                     QoS::AtLeastOnce,
                 )
                 .unwrap();
+            thread::sleep(std::time::Duration::from_millis(4900));
+        } else {
+            subscribed = false;
         }
     }
 }

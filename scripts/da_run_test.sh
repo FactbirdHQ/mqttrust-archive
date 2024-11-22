@@ -9,7 +9,8 @@ set -e
 
 DAEMONIZE=true
 
-THING_NAME="mqttrust"
+# THING_NAME="mqttrust"
+THING_NAME="b141adcc34b84bbfa0ee5deba462c491"
 SUITE_ID="1gaev57dq6i5"
 export RUST_LOG=debug 
 

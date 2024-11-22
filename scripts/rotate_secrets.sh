@@ -7,7 +7,8 @@ fi
 
 SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 SECRETS_DIR="$SCRIPT_DIR/../mqttrust_core/examples/secrets"
-THING_NAME="mqttrust"
+# THING_NAME="mqttrust"
+THING_NAME="b141adcc34b84bbfa0ee5deba462c491"
 
 CERT_PATH="$SECRETS_DIR/cert.pem"
 PRIV_KEY_PATH="$SECRETS_DIR/priv.key.pem"
@@ -24,7 +25,7 @@ aws iot attach-policy --policy-name Connect --target $CERT_ARN > /dev/null 2>&1
 aws iot attach-policy --policy-name Input --target $CERT_ARN > /dev/null 2>&1
 aws iot attach-policy --policy-name Output --target $CERT_ARN > /dev/null 2>&1
 
-rm $SECRETS_DIR/identity.pfx
+rm -f $SECRETS_DIR/identity.pfx
 
 # Generate new identity.pfx
 openssl pkcs12 -export -passout pass:"$DEVICE_ADVISOR_PASSWORD" -out $SECRETS_DIR/identity.pfx -inkey $PRIV_KEY_PATH -in $CERT_PATH

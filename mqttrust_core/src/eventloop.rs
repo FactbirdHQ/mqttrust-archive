@@ -222,7 +222,7 @@ where
         let base_time_ms: u32 = 200;
         let backoff = base_time_ms.saturating_mul(u32::pow(2, self.connect_counter as u32));
 
-        core::cmp::min(50.secs(), backoff.millis())
+        core::cmp::min(25.secs(), backoff.millis())
     }
 
     fn mqtt_connect<N: TcpClientStack<TcpSocket = S> + ?Sized>(
